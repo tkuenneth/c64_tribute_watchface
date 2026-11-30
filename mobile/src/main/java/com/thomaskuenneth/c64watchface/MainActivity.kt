@@ -545,6 +545,13 @@ fun InfoScreen(onBack: () -> Unit) {
                 modifier = Modifier.padding(top = 8.dp)
             )
 
+            Text(
+                text = stringResource(R.string.trademark_note),
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+
             FilledTonalButton(
                 onClick = { showOpenSourceLicenses = true },
                 modifier = Modifier.padding(top = 16.dp)

@@ -25,6 +25,7 @@ und verarbeitet, speichert oder sendet sie nicht.</string>
     <string name="font_license_title">Kreative Software License</string>
     <string name="license_note">Lizenziert unter der GNU General Public License Version 3</string>
     <string name="third_party_note">Nutzt Material Symbols-Icons (Apache-Lizenz 2.0)</string>
+    <string name="trademark_note">Steht in keiner Verbindung zu Commodore und wird von Commodore nicht unterstützt</string>
     <string name="open_source_licenses">Open-Source-Lizenzen</string>
     <string name="source_code">Quellcode und Mitwirkende</string>
     <string name="activity_not_found">Activity nicht gefunden</string>

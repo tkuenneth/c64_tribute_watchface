@@ -20,3 +20,5 @@ Runde, quadratische und rechteckige Uhren bekommen jeweils ein eigenes Layout.
 Quellcode: https://github.com/tkuenneth/c64_tribute_watchface
 
 C64 Tribute WatchFace steht unter der GNU General Public License Version 3. Es verwendet die Schrift Pet Me 64 von Rebecca G. Bettencourt, Kreative Software, unter der Kreative Software Relay Fonts Free Use License.
+
+Diese App steht in keiner Verbindung zu Commodore und wird von Commodore weder unterstützt noch autorisiert.
