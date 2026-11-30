@@ -56,6 +56,8 @@ class WatchFaceCursorTest {
                 WatchFaceScreen(
                     c64 = c64,
                     hintAcknowledged = true,
+                    fullscreen = false,
+                    onFullscreen = {},
                     onHintAcknowledged = {},
                     onNavigateSettings = {},
                     onNavigateInfo = {}

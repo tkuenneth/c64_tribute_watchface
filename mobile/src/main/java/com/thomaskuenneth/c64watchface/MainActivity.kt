@@ -154,6 +154,8 @@ fun MainAppScreen(viewModel: WatchFaceViewModel = viewModel()) {
                 WatchFaceScreen(
                     c64 = viewModel.c64,
                     hintAcknowledged = settings.hintAcknowledged,
+                    fullscreen = settings.fullscreen,
+                    onFullscreen = viewModel::setFullscreen,
                     onHintAcknowledged = viewModel::acknowledgeHint,
                     onNavigateSettings = dropUnlessResumed { backStack.add(SettingsRoute) },
                     onNavigateInfo = dropUnlessResumed { backStack.add(InfoRoute) }
@@ -183,11 +185,12 @@ fun MainAppScreen(viewModel: WatchFaceViewModel = viewModel()) {
 fun WatchFaceScreen(
     c64: C64,
     hintAcknowledged: Boolean,
+    fullscreen: Boolean,
+    onFullscreen: (Boolean) -> Unit,
     onHintAcknowledged: () -> Unit,
     onNavigateSettings: () -> Unit,
     onNavigateInfo: () -> Unit
 ) {
-    var showTopBar by rememberSaveable { mutableStateOf(true) }
     val snackbarHostState = remember { SnackbarHostState() }
     val hintMessage = stringResource(R.string.toast_toggle_fullscreen)
     val hintAction = stringResource(R.string.got_it)
@@ -218,7 +221,7 @@ fun WatchFaceScreen(
                     interactionSource = null,
                     indication = null
                 ) {
-                    showTopBar = !showTopBar
+                    onFullscreen(!fullscreen)
                 }
         ) {
             val context = LocalContext.current
@@ -248,7 +251,7 @@ fun WatchFaceScreen(
             )
 
             AnimatedVisibility(
-                visible = showTopBar,
+                visible = !fullscreen,
                 enter = fadeIn() + slideInVertically(),
                 exit = fadeOut() + slideOutVertically(),
                 modifier = Modifier.align(Alignment.TopCenter)

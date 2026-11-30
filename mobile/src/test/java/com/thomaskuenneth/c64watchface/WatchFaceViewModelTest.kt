@@ -76,6 +76,53 @@ class WatchFaceViewModelTest {
     }
 
     @Test
+    fun aFullscreenToggleReachesThePreferencesAndTheState() {
+        val viewModel = WatchFaceViewModel(application)
+
+        viewModel.setFullscreen(true)
+
+        assertTrue("the state did not follow", viewModel.settings.value.fullscreen)
+        assertTrue(
+            "the preference was not written",
+            preferences.getBoolean(PREFS_FULLSCREEN, false),
+        )
+    }
+
+    @Test
+    fun fullscreenIsRestoredOnceTheHintWasAcknowledged() {
+        preferences.edit {
+            putBoolean(PREFS_FULLSCREEN, true)
+            putBoolean(PREFS_HINT_ACKNOWLEDGED, true)
+        }
+
+        assertTrue(WatchFaceViewModel(application).settings.value.fullscreen)
+    }
+
+    @Test
+    fun fullscreenIsNotRestoredWhileTheHintIsStillShown() {
+        preferences.edit { putBoolean(PREFS_FULLSCREEN, true) }
+
+        assertFalse(
+            "the screen would start without its bar under the hint",
+            WatchFaceViewModel(application).settings.value.fullscreen,
+        )
+    }
+
+    @Test
+    fun aSettingChangedElsewhereLeavesFullscreenAlone() {
+        preferences.edit { putBoolean(PREFS_FULLSCREEN, true) }
+        val viewModel = WatchFaceViewModel(application)
+
+        preferences.edit { putBoolean(C64.PREFS_DATE, true) }
+
+        assertTrue("the change was lost", viewModel.settings.value.date)
+        assertFalse(
+            "the stored value crept back in mid-session",
+            viewModel.settings.value.fullscreen,
+        )
+    }
+
+    @Test
     fun theModelIsBuiltOnceForTheScreenToDraw() {
         val viewModel = WatchFaceViewModel(application)
 
