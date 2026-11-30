@@ -7,6 +7,12 @@ plugins {
     alias(libs.plugins.android.test)
 }
 
+val storeLocales = listOf("en-US", "de-DE")
+val storeLocale = (project.findProperty("locale") as String?) ?: storeLocales.first()
+require(storeLocale in storeLocales) {
+    "-Plocale=$storeLocale has no fastlane metadata folder; use one of $storeLocales"
+}
+
 android {
     namespace = "com.thomaskuenneth.c64watchface.screenshots"
     compileSdk = libs.versions.compileSdk.get().toInt()
@@ -52,7 +58,15 @@ dependencies {
 
 val storeScreenshotSequence = listOf("watchface", "settings", "about")
 
-val storeScreenshotAvds = listOf("Pixel_10", "Pixel_10_Pro_Fold", "Pixel_Tablet")
+val storeScreenshotAvds = mapOf(
+    "phone" to "Pixel_10",
+    "foldable" to "Pixel_10_Pro_Fold",
+    "tablet" to "Pixel_Tablet",
+)
+val storeDeviceClass = project.findProperty("device") as String?
+require(storeDeviceClass == null || storeDeviceClass in storeScreenshotAvds) {
+    "-Pdevice=$storeDeviceClass is not a device class; use one of ${storeScreenshotAvds.keys}"
+}
 
 val isWindows = org.gradle.internal.os.OperatingSystem.current().isWindows
 
@@ -73,11 +87,16 @@ val missingBash = "Git Bash was not found; it runs the helper scripts."
 
 tasks.register("generateStoreScreenshots") {
     group = "screenshots"
-    description = "Starts each of the AVDs ${storeScreenshotAvds.joinToString()} in turn and " +
-        "captures and frames the store screenshots for every device class."
+    description = "Starts each of the AVDs ${storeScreenshotAvds.values.joinToString()} in turn " +
+        "and captures and frames the store screenshots once per locale " +
+        "(${storeLocales.joinToString()}). -Pdevice=${storeScreenshotAvds.keys.joinToString("|")} " +
+        "limits the run to one device class."
 
     val rootDirectory = project.rootDir
     val avds = storeScreenshotAvds
+        .filterKeys { deviceClass -> storeDeviceClass == null || deviceClass == storeDeviceClass }
+        .values.toList()
+    val locales = storeLocales
     val resolvedBash = bashExecutable
     val bashMissing = missingBash
 
@@ -87,19 +106,22 @@ tasks.register("generateStoreScreenshots") {
         val gradlew = File(rootDirectory, "gradlew").absolutePath.replace('\\', '/')
         check(File(withAvd).isFile) { "Missing scripts/with_avd.sh in ${rootDirectory.name}" }
         avds.forEach { avd ->
-            logger.lifecycle("Capturing on $avd")
-            val process = ProcessBuilder(
-                bash, withAvd, avd, gradlew, "--console=plain",
-                ":screenshots:captureStoreScreenshots"
-            ).directory(rootDirectory).redirectErrorStream(true).apply {
-                environment().entries.removeIf { it.value.isEmpty() }
-            }.start()
-            process.inputStream.bufferedReader().forEachLine { logger.lifecycle(it) }
-            val exitCode = process.waitFor()
-            if (exitCode != 0) {
-                throw GradleException(
-                    "Capturing the store screenshots on $avd failed (exit $exitCode)"
-                )
+            locales.forEach { locale ->
+                logger.lifecycle("Capturing on $avd in $locale")
+                val process = ProcessBuilder(
+                    bash, withAvd, avd, gradlew, "--console=plain",
+                    ":screenshots:captureStoreScreenshots", "-Plocale=$locale"
+                ).directory(rootDirectory).redirectErrorStream(true).apply {
+                    environment().entries.removeIf { it.value.isEmpty() }
+                    environment()["DEVICE_LOCALE"] = locale
+                }.start()
+                process.inputStream.bufferedReader().forEachLine { logger.lifecycle(it) }
+                val exitCode = process.waitFor()
+                if (exitCode != 0) {
+                    throw GradleException(
+                        "Capturing the store screenshots on $avd in $locale failed (exit $exitCode)"
+                    )
+                }
             }
         }
     }
@@ -116,14 +138,25 @@ tasks.register<Delete>("cleanStoreScreenshotOutput") {
 
 tasks.register("prepareStoreScreenshotDevice") {
     group = "screenshots"
-    description = "Opens the foldable and checks that ImageMagick can convert the emulator skins, " +
-        "before the capture spends time on the device."
+    description = "Puts the device into the capture's language, opens the foldable and checks that " +
+        "ImageMagick can convert the emulator skins, before the capture spends time on the device."
 
     val rootDirectory = project.rootDir
     val resolvedBash = bashExecutable
     val bashMissing = missingBash
+    val locale = storeLocale
+    val onWindows = isWindows
 
     doLast {
+        val sdkDir = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
+            ?: throw GradleException("Set ANDROID_HOME (or ANDROID_SDK_ROOT) to your Android SDK location")
+        val adb = File(sdkDir, "platform-tools/" + if (onWindows) "adb.exe" else "adb").absolutePath
+        val setLocale = ProcessBuilder(adb, "shell", "cmd", "locale", "set-device-locale", locale)
+            .redirectErrorStream(true).start()
+        val setLocaleOutput = setLocale.inputStream.bufferedReader().readText()
+        if (setLocale.waitFor() != 0) {
+            throw GradleException("Could not switch the device to $locale:\n$setLocaleOutput")
+        }
         val bash = resolvedBash ?: throw GradleException(bashMissing)
         val magickProbe = ProcessBuilder(bash, "-lc", "command -v magick")
             .redirectErrorStream(true).start()
@@ -162,6 +195,7 @@ tasks.register("captureStoreScreenshots") {
     val rootDirectory = project.rootDir
     val rawDirectory = storeScreenshotOutput.get().asFile
     val sequence = storeScreenshotSequence
+    val locale = storeLocale
     val resolvedBash = bashExecutable
     val bashMissing = missingBash
     val onWindows = isWindows
@@ -267,19 +301,27 @@ tasks.register("captureStoreScreenshots") {
                 "did connectedScreenshotsAndroidTest run on one device?"
         }
 
+        val deviceLocaleFile = rawFiles.firstOrNull { it.name == "device-locale.txt" }
+            ?: throw GradleException("Missing device-locale.txt - did StoreScreenshotTest run?")
+        val deviceLocale = deviceLocaleFile.readText().trim()
+        check(deviceLocale.replace('_', '-').equals(locale, ignoreCase = true)) {
+            "The device captured in '$deviceLocale' while this run writes into '$locale'. " +
+                "Start the emulator with DEVICE_LOCALE=$locale, or run generateStoreScreenshots."
+        }
+
         val deviceClassFile = rawFiles.firstOrNull { it.name == "device-class.txt" }
             ?: throw GradleException("Missing device-class.txt - did StoreScreenshotTest run?")
         val deviceType = deviceClassFile.readText().trim()
         val outputDirName = when (deviceType) {
             "phone" -> "phoneScreenshots"
-            "fold" -> "sevenInchScreenshots"
+            "foldable" -> "sevenInchScreenshots"
             "tablet" -> "tenInchScreenshots"
             else -> throw GradleException(
                 "No output folder configured for device class '$deviceType' yet"
             )
         }
 
-        val outputDir = File(rootDirectory, "fastlane/metadata/android/en-US/images/$outputDirName")
+        val outputDir = File(rootDirectory, "fastlane/metadata/android/$locale/images/$outputDirName")
         outputDir.mkdirs()
 
         val avdName = runCommand(adb, "shell", "getprop", "ro.boot.qemu.avd_name").trim()

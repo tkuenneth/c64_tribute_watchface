@@ -18,15 +18,52 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.regex.Pattern
+import kotlin.math.abs
 
 private const val TIMEOUT = 8_000L
-private const val EDIT = "Edit watch face"
+private val FACE_SHOWS_THE_TIME = Pattern.compile(""".*\d{1,2}:\d{2}.*""", Pattern.DOTALL)
+private const val EDIT_OFF_CENTRE = 0.05
 private const val BLINK_PERIOD_MILLIS = 666L
 private const val CURSOR_RED = 90
 private const val CURSOR_BLUE = 150
 private const val CURSOR_BLOCK = 24
 private const val CURSOR_AREA_TOP = 240
 private const val SHOT_ATTEMPTS = 8
+private const val FACE_PACKAGE = "com.thomaskuenneth.c64watchface.debug"
+
+private data class EditorLabels(
+    val seconds: String,
+    val secondsShow: String,
+    val secondsHide: String,
+    val date: String,
+    val dateShow: String,
+    val dateHide: String,
+    val capitals: String,
+    val capitalsOnly: String,
+    val capitalsMixed: String,
+)
+
+private fun editorLabels(): EditorLabels {
+    val face = InstrumentationRegistry.getInstrumentation().context
+        .createPackageContext(FACE_PACKAGE, 0)
+    fun string(name: String): String {
+        val id = face.resources.getIdentifier(name, "string", FACE_PACKAGE)
+        check(id != 0) { "Missing string resource '$name' in $FACE_PACKAGE" }
+        return face.getString(id)
+    }
+    return EditorLabels(
+        seconds = string("config_seconds"),
+        secondsShow = string("config_seconds_show"),
+        secondsHide = string("config_seconds_hide"),
+        date = string("config_date"),
+        dateShow = string("config_date_show"),
+        dateHide = string("config_date_hide"),
+        capitals = string("config_uppercase"),
+        capitalsOnly = string("config_uppercase_only"),
+        capitalsMixed = string("config_uppercase_mixed"),
+    )
+}
 
 @RunWith(AndroidJUnit4::class)
 class WearStoreScreenshotTest {
@@ -41,20 +78,26 @@ class WearStoreScreenshotTest {
         "wear-store-screenshots",
     )
 
+    private val labels: EditorLabels by lazy { editorLabels() }
+
     @Before
     fun prepareTheWatch() {
         output.deleteRecursively()
         output.mkdirs()
         unplugTheCharger()
+        File(output, "device-locale.txt").writeText(deviceLocale())
     }
 
     @After
     fun restoreTheWatch() {
-        choose("Seconds", "Hide seconds")
-        choose("Date", "Hide date")
-        choose("Capitals", "Upper and lower case")
+        choose(labels.seconds, labels.secondsHide)
+        choose(labels.date, labels.dateHide)
+        choose(labels.capitals, labels.capitalsMixed)
         unplugTheCharger()
     }
+
+    private fun deviceLocale(): String =
+        device.executeShellCommand("cmd locale get-device-locale").trim()
 
     private fun unplugTheCharger() {
         device.executeShellCommand("dumpsys battery unplug")
@@ -68,27 +111,31 @@ class WearStoreScreenshotTest {
             battery.contains("AC powered: false") &&
                 battery.contains("USB powered: false"),
         )
+        assertTrue(
+            "the watch does not report the full battery this run set, so the shot can carry a warning",
+            battery.contains("level: 100"),
+        )
     }
 
     @Test
     fun captureTheStoreScreenshots() {
-        choose("Seconds", "Hide seconds")
-        choose("Date", "Hide date")
-        choose("Capitals", "Upper and lower case")
+        choose(labels.seconds, labels.secondsHide)
+        choose(labels.date, labels.dateHide)
+        choose(labels.capitals, labels.capitalsMixed)
         shoot("01")
 
-        choose("Seconds", "Show seconds")
-        choose("Date", "Show date")
-        choose("Capitals", "Capitals only")
+        choose(labels.seconds, labels.secondsShow)
+        choose(labels.date, labels.dateShow)
+        choose(labels.capitals, labels.capitalsOnly)
         shoot("02")
 
-        shootEditor("03", "Seconds")
-        shootEditor("04", "Date")
-        shootEditor("05", "Capitals")
+        shootEditor("03", labels.seconds)
+        shootEditor("04", labels.date)
+        shootEditor("05", labels.capitals)
 
         val captured = output.listFiles().orEmpty().map { it.name }.sorted()
         assertEquals(
-            listOf("01.png", "02.png", "03.png", "04.png", "05.png"),
+            listOf("01.png", "02.png", "03.png", "04.png", "05.png", "device-locale.txt"),
             captured,
         )
     }
@@ -99,20 +146,25 @@ class WearStoreScreenshotTest {
             device.waitForIdle()
         }
         repeat(3) {
-            if (device.hasObject(By.descContains("Watch face"))) return
+            if (device.hasObject(By.desc(FACE_SHOWS_THE_TIME))) return
             device.pressHome()
-            device.wait(Until.hasObject(By.descContains("Watch face")), TIMEOUT)
+            device.wait(Until.hasObject(By.desc(FACE_SHOWS_THE_TIME)), TIMEOUT)
         }
-        assertTrue("the watch face never came to the front", device.hasObject(By.descContains("Watch face")))
+        assertTrue(
+            "the watch face never came to the front",
+            device.hasObject(By.desc(FACE_SHOWS_THE_TIME)),
+        )
     }
 
     private fun openEditor() {
         watchFace()
-        val face = device.findObject(By.descContains("Watch face"))
+        val face = device.findObject(By.desc(FACE_SHOWS_THE_TIME))
         assertNotNull("no watch face on screen", face)
         face.longClick()
-        val edit = device.wait(Until.findObject(By.desc(EDIT)), TIMEOUT)
-        assertNotNull("the watch face picker did not offer '$EDIT'", edit)
+        device.wait(Until.hasObject(By.clazz("android.widget.Button")), TIMEOUT)
+        val edit = requireNotNull(editButton()) {
+            "the watch face picker offers no button centred under the face"
+        }
         edit.click()
         val deadline = System.currentTimeMillis() + TIMEOUT
         while (currentSetting() == null && System.currentTimeMillis() < deadline) {
@@ -120,18 +172,37 @@ class WearStoreScreenshotTest {
         }
     }
 
+    private fun editButton(): UiObject2? {
+        val centre = device.displayWidth / 2
+        return device.findObjects(By.clazz("android.widget.Button"))
+            .filter { button -> button.visibleBounds.centerY() > device.displayHeight / 2 }
+            .filter { button ->
+                abs(button.visibleBounds.centerX() - centre) < device.displayWidth * EDIT_OFF_CENTRE
+            }
+            .minByOrNull { button -> abs(button.visibleBounds.centerX() - centre) }
+    }
+
+    private val settings: List<String> by lazy {
+        listOf(labels.seconds, labels.date, labels.capitals)
+    }
+
+    private fun settingOf(description: String): String? =
+        settings.firstOrNull { setting -> description.trim().endsWith(setting) }
+
     private fun chip(): UiObject2? = try {
-        device.findObjects(By.descContains("watch face"))
+        device.findObjects(By.clickable(true))
             .firstOrNull { candidate ->
+                val description = candidate.contentDescription.orEmpty()
                 !candidate.text.isNullOrEmpty() &&
-                    candidate.contentDescription.orEmpty().startsWith(candidate.text)
+                    description.startsWith(candidate.text) &&
+                    settingOf(description) != null
             }
     } catch (_: StaleObjectException) {
         null
     }
 
     private fun currentSetting(): String? = try {
-        chip()?.contentDescription?.substringAfterLast("watch face ")?.trim()
+        chip()?.contentDescription?.let(::settingOf)
     } catch (_: StaleObjectException) {
         null
     }

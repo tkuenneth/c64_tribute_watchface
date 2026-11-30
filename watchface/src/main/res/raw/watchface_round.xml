@@ -560,6 +560,7 @@
                                                     </Text>
                                                     <Transform target="alpha" value="(([UTC_TIMESTAMP] % 666) &lt; 333) ? 255 : 0" />
                                                 </PartText>
+                                                <Transform target="x" value="subText([LANGUAGE_LOCALE_NAME], 0, 2) == &quot;de&quot; ? 33 : 0" />
                                             </Group>
                                         </Compare>
                                         <Default>
@@ -1692,6 +1693,7 @@
                                                         </Condition>
                                                     </Default>
                                                 </Condition>
+                                                <Transform target="x" value="subText([LANGUAGE_LOCALE_NAME], 0, 2) == &quot;de&quot; ? 33 : 0" />
                                             </Group>
                                         </Compare>
                                         <Default>

@@ -14,6 +14,8 @@ Every emulator starts in its natural orientation: the virtual accelerometer is r
 any rotation lock a previous run left behind is cleared, because a sideways display has no matching
 skin and fails a screenshot run. Its text returns to font_scale 1.0 for the same reason: a scale a
 previous run left behind silently reflows and truncates every screenshot.
+DEVICE_LOCALE (a BCP 47 tag such as de-DE) switches the whole device to that language before the
+status bar is quieted, because changing it later restarts SystemUI and takes demo mode with it.
 Every emulator this script boots gets a quiet status bar: SystemUI demo mode with a fixed clock
 (DEMO_CLOCK, default 1200), a full battery and a full wifi icon, no mobile or notification icons,
 Safety Center's data cleared and everything already posted snoozed. DEMO_MODE=0 leaves the bars
@@ -96,6 +98,11 @@ default_text_size() {
   "$ADB" -s "$SERIAL" shell settings put system font_scale 1.0 >/dev/null 2>&1 || true
 }
 
+device_locale() {
+  [ -n "${DEVICE_LOCALE:-}" ] || return 0
+  "$ADB" -s "$SERIAL" shell cmd locale set-device-locale "$DEVICE_LOCALE" >/dev/null 2>&1 || true
+}
+
 quiet_status_bar() {
   "$ADB" -s "$SERIAL" shell settings put global sysui_demo_allowed 1 >/dev/null 2>&1 || true
   demo enter
@@ -153,6 +160,7 @@ fi
 natural_orientation
 wait_for "returning to its natural orientation" is_upright || exit 1
 default_text_size
+device_locale
 if [ "${DEMO_MODE:-1}" = 1 ]; then
   quiet_status_bar
 fi

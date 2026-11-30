@@ -2,6 +2,17 @@ plugins {
     id 'com.android.library'
 }
 
+def gitBash = new File("C:/Program Files/Git/bin/bash.exe")
+def bashExecutable = gitBash.isFile() ? gitBash.absolutePath : "bash"
+
+def wearScreenshotAvd = "Wear_OS_Large_Round"
+def wearStoreLocales = ["en-US", "de-DE"]
+def wearStoreLocale = project.findProperty("locale") ?: wearStoreLocales.first()
+if (!wearStoreLocales.contains(wearStoreLocale)) {
+    throw new GradleException(
+            "-Plocale=$wearStoreLocale has no fastlane metadata folder; use one of $wearStoreLocales")
+}
+
 android {
     compileSdk 37
 
@@ -54,19 +65,121 @@ tasks.register("cleanWearScreenshotOutput", Delete) {
     delete wearScreenshotOutput
 }
 
+tasks.register("prepareWearScreenshotDevice") {
+    group = "screenshots"
+    description = "Puts the watch into the capture's language and makes the C64 face the active " +
+            "one, because a freshly booted watch wears the system default."
+    dependsOn ":watchface:assembleDebug"
+
+    def locale = wearStoreLocale
+    def onWindows = org.gradle.internal.os.OperatingSystem.current().isWindows()
+    def rootDirectory = project.rootDir
+    def bash = bashExecutable
+
+    doLast {
+        def sdkDir = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
+        if (sdkDir == null) {
+            throw new GradleException("Set ANDROID_HOME (or ANDROID_SDK_ROOT) to your Android SDK location")
+        }
+        def adb = new File(sdkDir, "platform-tools/" + (onWindows ? "adb.exe" : "adb")).absolutePath
+        def setLocale = new ProcessBuilder(adb, "shell", "cmd", "locale", "set-device-locale", locale)
+                .redirectErrorStream(true).start()
+        def setLocaleOutput = setLocale.inputStream.text
+        if (setLocale.waitFor() != 0) {
+            throw new GradleException("Could not switch the watch to $locale: $setLocaleOutput")
+        }
+
+        def apk = new File(rootDirectory, "watchface/build/outputs/apk/debug/watchface-debug.apk")
+                .absolutePath.replace("\\", "/")
+        def activate = new ProcessBuilder(bash, "-lc",
+                "android run --type=DECLARATIVE_WATCH_FACE --apks='${apk}'")
+                .directory(rootDirectory).redirectErrorStream(true).start()
+        activate.inputStream.eachLine { logger.lifecycle(it) }
+        if (activate.waitFor() != 0) {
+            throw new GradleException("Could not make the C64 face the active watch face")
+        }
+    }
+}
+
 tasks.matching { it.name == "connectedDebugAndroidTest" }.configureEach {
-    mustRunAfter "cleanWearScreenshotOutput"
+    mustRunAfter "cleanWearScreenshotOutput", "prepareWearScreenshotDevice",
+            ":watchface:installDebug"
 }
 
 tasks.register("captureWearScreenshots", Copy) {
     group = "screenshots"
     description = "Captures the Wear store screenshots on the round emulator ANDROID_SERIAL names " +
-            "and copies them into fastlane/metadata."
-    dependsOn "cleanWearScreenshotOutput", ":watchface:installDebug", "connectedDebugAndroidTest"
+            "and copies them into fastlane/metadata for -Plocale (default ${wearStoreLocales.first()})."
+    dependsOn "cleanWearScreenshotOutput", "prepareWearScreenshotDevice",
+            ":watchface:installDebug", "connectedDebugAndroidTest"
+
+    def expectedLocale = wearStoreLocale
+    def capturedLocale = wearScreenshotOutput
+    def previewRoot = project.rootDir
+    def previewFolder = wearStoreLocale == wearStoreLocales.first() ? "drawable"
+            : "drawable-" + wearStoreLocale.split("-")[0]
+
+    doFirst {
+        def devices = capturedLocale.get().asFile.listFiles() ?: new File[0]
+        def marker = devices.collect { new File(it, "wear-store-screenshots/device-locale.txt") }
+                .find { it.isFile() }
+        if (marker == null) {
+            throw new GradleException("Missing device-locale.txt - did WearStoreScreenshotTest run?")
+        }
+        def captured = marker.text.trim().replace("_", "-")
+        if (!captured.equalsIgnoreCase(expectedLocale)) {
+            throw new GradleException("The watch captured in '$captured' while this run writes into " +
+                    "'$expectedLocale'. Start the emulator with DEVICE_LOCALE=$expectedLocale.")
+        }
+    }
+    doLast {
+        def devices = capturedLocale.get().asFile.listFiles() ?: new File[0]
+        def defaults = devices.collect { new File(it, "wear-store-screenshots/01.png") }
+                .find { it.isFile() }
+        if (defaults == null) {
+            throw new GradleException("Missing 01.png - did WearStoreScreenshotTest run?")
+        }
+        def preview = new File(previewRoot, "watchface/src/main/res/$previewFolder/preview.png")
+        preview.parentFile.mkdirs()
+        preview.bytes = defaults.bytes
+        logger.lifecycle("Wrote ${preview.toPath().normalize()}")
+    }
     from(wearScreenshotOutput) {
         include "**/wear-store-screenshots/*.png"
         eachFile { it.path = it.name }
         includeEmptyDirs = false
     }
-    into "${rootDir}/fastlane/metadata/android/en-US/images/wearScreenshots"
+    into "${rootDir}/fastlane/metadata/android/${wearStoreLocale}/images/wearScreenshots"
+}
+
+tasks.register("generateWearScreenshots") {
+    group = "screenshots"
+    description = "Starts ${wearScreenshotAvd} once per locale (${wearStoreLocales.join(", ")}) " +
+            "and captures the Wear store screenshots for each."
+
+    def rootDirectory = project.rootDir
+    def avd = wearScreenshotAvd
+    def locales = wearStoreLocales
+    def bash = bashExecutable
+
+    doLast {
+        def withAvd = new File(rootDirectory, "scripts/with_avd.sh").absolutePath.replace("\\", "/")
+        def gradlew = new File(rootDirectory, "gradlew").absolutePath.replace("\\", "/")
+        locales.each { locale ->
+            logger.lifecycle("Capturing the watch face on $avd in $locale")
+            def process = new ProcessBuilder(bash, withAvd, avd, gradlew, "--console=plain",
+                    ":common:captureWearScreenshots", "-Plocale=$locale")
+                    .directory(rootDirectory).redirectErrorStream(true)
+            process.environment().entrySet().removeIf { it.value.isEmpty() }
+            process.environment().put("DEVICE_LOCALE", locale)
+            process.environment().put("EMULATOR_ARGS", "-no-snapshot-load")
+            process.environment().put("BOOT_TIMEOUT", "900")
+            def running = process.start()
+            running.inputStream.eachLine { logger.lifecycle(it) }
+            def exitCode = running.waitFor()
+            if (exitCode != 0) {
+                throw new GradleException("Capturing the Wear screenshots on $avd in $locale failed (exit $exitCode)")
+            }
+        }
+    }
 }

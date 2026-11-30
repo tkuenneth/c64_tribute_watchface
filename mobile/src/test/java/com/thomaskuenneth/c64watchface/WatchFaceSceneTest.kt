@@ -6,6 +6,7 @@ import org.junit.Test
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.io.File
+import javax.imageio.ImageIO
 import javax.xml.parsers.DocumentBuilderFactory
 
 private val SCENES = listOf(
@@ -14,6 +15,12 @@ private val SCENES = listOf(
 )
 
 private val LOCALES = listOf("values", "values-de")
+
+private const val CANVAS = 450
+private const val DAY_OF_MONTH_CELLS = 3
+private val LEAF_NAME = Regex("""(day|night)_(24h|12h)_(secs|nosecs)_(yes|no)""")
+
+private fun language(locale: String) = locale.removePrefix("values").removePrefix("-")
 
 private fun scene(file: File): Element =
     DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).documentElement
@@ -124,6 +131,63 @@ class WatchFaceSceneTest {
     }
 
     @Test
+    fun everyLeafCentresItsWidestRowInEveryLocaleItShips() {
+        val dateCells = LOCALES.associate { locale ->
+            val names = stringsIn(locale).filterKeys { it.startsWith("weekday_") }.values
+            assertTrue("$locale has no weekday names", names.isNotEmpty())
+            language(locale) to names.maxOf { it.length } + DAY_OF_MONTH_CELLS
+        }
+        SCENES.forEach { file ->
+            val leaves = leaves(scene(file))
+            assertEquals("${file.name} leaves", 16, leaves.size)
+            leaves.forEach { leaf ->
+                dateCells.forEach { (language, cells) ->
+                    val widest = maxOf(leaf.timeCells, if (leaf.showsDate) cells else 0)
+                    assertEquals(
+                        "${leaf.name} is not centred for '$language' in ${file.name}" +
+                            " (widest row $widest cells of ${leaf.size})",
+                        (CANVAS - widest * leaf.size) / 2,
+                        leaf.x + leaf.shiftFor(language),
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun everyDateBoxHoldsTheLongestWeekdayOfEveryLocale() {
+        val cells = LOCALES.maxOf { locale ->
+            stringsIn(locale).filterKeys { it.startsWith("weekday_") }.values.maxOf { it.length }
+        } + DAY_OF_MONTH_CELLS
+        SCENES.forEach { file ->
+            val parts = dateSites(scene(file)).flatten()
+            assertTrue("${file.name} has no date text", parts.isNotEmpty())
+            parts.forEach { part ->
+                val size = part.size.toInt()
+                assertEquals(
+                    "a date box in ${file.name} does not hold $cells cells of $size",
+                    cells * size,
+                    part.box.split(" ")[2].toInt(),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun everyLocaleItShipsHasASquarePreviewOfTheSameSize() {
+        val sizes = LOCALES.map { locale ->
+            val language = language(locale)
+            val folder = if (language.isEmpty()) "drawable" else "drawable-$language"
+            val file = File("../watchface/src/main/res/$folder/preview.png")
+            assertTrue("${file.path} is missing", file.isFile)
+            val preview = ImageIO.read(file)
+            assertEquals("${file.path} is not square", preview.width, preview.height)
+            preview.width
+        }
+        assertEquals("the previews differ in size: $sizes", 1, sizes.toSet().size)
+    }
+
+    @Test
     fun everyConfigurationDefaultsToOneOfItsOptions() {
         SCENES.forEach { file ->
             val configurations = elements(scene(file), "ListConfiguration")
@@ -138,6 +202,38 @@ class WatchFaceSceneTest {
             }
         }
     }
+
+    private inner class Leaf(private val group: Element) {
+        val name: String get() = group.getAttribute("name")
+        private val clock: Element get() = elements(group, "DigitalClock").first()
+        val size: Int get() = elements(clock, "Font").first().getAttribute("size").toInt()
+        val x: Int get() = clock.getAttribute("x").toInt()
+        val showsDate: Boolean
+            get() = elements(group, "Expression")
+                .any { it.textContent.contains("[DAY_OF_WEEK] == 1") }
+        val timeCells: Int
+            get() {
+                val marker = elements(group, "Parameter")
+                    .any { it.getAttribute("expression") == "[AMPM_STRING]" }
+                return clock.getAttribute("width").toInt() / size + if (marker) 3 else 0
+            }
+
+        fun shiftFor(language: String): Int {
+            val value = children(group, "Transform")
+                .firstOrNull { it.getAttribute("target") == "x" }
+                ?.getAttribute("value")
+                ?: return 0
+            val fallback = value.substringAfterLast(":")
+            if (language.isEmpty()) return fallback.trim().toInt()
+            val branch = Regex("""==\s*"$language"\s*\?\s*(-?\d+)""").find(value)
+            return (branch?.groupValues?.get(1) ?: fallback).trim().toInt()
+        }
+    }
+
+    private fun leaves(root: Element): List<Leaf> =
+        elements(root, "Group")
+            .filter { group -> LEAF_NAME.matches(group.getAttribute("name")) }
+            .map(::Leaf)
 
     private data class DatePart(
         val weekday: String,

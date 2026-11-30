@@ -3,6 +3,7 @@ package com.thomaskuenneth.c64watchface.screenshots
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -39,6 +40,8 @@ private const val PREFS_DATE = "date"
 private const val PREFS_SECONDS = "seconds"
 private const val PREFS_UPPERCASE = "uppercase"
 private const val CURSOR_TIMEOUT_MILLIS = 5_000L
+private const val SETTLE_ATTEMPTS = 20
+private const val SETTLE_PAUSE_MILLIS = 150L
 
 @LargeTest
 @RunWith(AndroidJUnit4::class)
@@ -78,6 +81,7 @@ class StoreScreenshotTest {
 
         launchApp()
         File(outputDir, "device-class.txt").writeText(detectDeviceClass())
+        File(outputDir, "device-locale.txt").writeText(readDeviceLocale())
 
         captureLitFace(0, "watchface")
 
@@ -98,10 +102,16 @@ class StoreScreenshotTest {
         awaitGone(By.text(labels.fontAttribution))
 
         assertEquals(
-            listOf("00_watchface.png", "01_settings.png", "02_about.png", "device-class.txt"),
+            listOf(
+                "00_watchface.png", "01_settings.png", "02_about.png",
+                "device-class.txt", "device-locale.txt",
+            ),
             outputDir.listFiles().orEmpty().map { it.name }.sorted(),
         )
     }
+
+    private fun readDeviceLocale(): String =
+        device().executeShellCommand("cmd locale get-device-locale").trim()
 
     private fun unplugTheCharger() {
         device().executeShellCommand("dumpsys battery unplug")
@@ -130,6 +140,10 @@ class StoreScreenshotTest {
         assertTrue(
             "the device reports itself as charging, which puts a power symbol in the status bar",
             battery.contains("AC powered: false") && battery.contains("USB powered: false"),
+        )
+        assertTrue(
+            "the device does not report the full battery this run set, so a warning can reach the shot",
+            battery.contains("level: 100"),
         )
     }
 
@@ -181,7 +195,7 @@ class StoreScreenshotTest {
                     FoldingFeature.State.FLAT,
                     folds.first().state,
                 )
-                "fold"
+                "foldable"
             }
             current.resources.configuration.smallestScreenWidthDp >= 600 -> "tablet"
             else -> "phone"
@@ -244,7 +258,21 @@ class StoreScreenshotTest {
         uiDevice.waitForIdle()
         assertNoChargingIndicator()
         assertDefaultTextSize()
-        uiDevice.takeScreenshot(File(outputDir, "%02d_%s.png".format(index, name)))
+        captureSettled(File(outputDir, "%02d_%s.png".format(index, name)))
+    }
+
+    private fun captureSettled(file: File) {
+        var previous: ByteArray? = null
+        repeat(SETTLE_ATTEMPTS) {
+            uiDevice.takeScreenshot(file)
+            val current = file.readBytes()
+            if (previous?.contentEquals(current) == true) return
+            previous = current
+            SystemClock.sleep(SETTLE_PAUSE_MILLIS)
+        }
+        throw AssertionError(
+            "${file.name} never stopped changing, so the shot would catch a transition"
+        )
     }
 
     private fun awaitText(text: String, timeoutMs: Long = 5_000) {
@@ -292,10 +320,11 @@ internal data class UiLabels(
 // Read from the app's own resources, so the capture follows the device language instead of
 // carrying a second copy of every label.
 internal fun targetUiLabels(context: Context): UiLabels {
+    val current = context.createPackageContext(context.packageName, 0)
     fun string(name: String): String {
-        val id = context.resources.getIdentifier(name, "string", context.packageName)
-        check(id != 0) { "Missing string resource '$name' in ${context.packageName}" }
-        return context.getString(id)
+        val id = current.resources.getIdentifier(name, "string", current.packageName)
+        check(id != 0) { "Missing string resource '$name' in ${current.packageName}" }
+        return current.getString(id)
     }
     return UiLabels(
         settings = string("settings"),
