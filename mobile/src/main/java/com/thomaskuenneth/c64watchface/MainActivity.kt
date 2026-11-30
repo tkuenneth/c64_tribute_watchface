@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -531,11 +532,12 @@ fun InfoScreen(onBack: () -> Unit) {
                 modifier = Modifier.padding(top = 8.dp).fillMaxWidth()
             )
 
+            HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))
+
             Text(
                 text = stringResource(R.string.license_note),
                 style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 16.dp)
+                textAlign = TextAlign.Center
             )
 
             Text(

@@ -1,0 +1,3 @@
+- The app is now available in German
+- The app remembers fullscreen mode
+- App size considerably reduced

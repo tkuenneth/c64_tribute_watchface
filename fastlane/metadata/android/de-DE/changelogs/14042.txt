@@ -1,0 +1,3 @@
+- App ist jetzt auf Deutsch verfügbar
+- Die App merkt sich den Vollbildmodus
+- App-Größe deutlich verkleinert
