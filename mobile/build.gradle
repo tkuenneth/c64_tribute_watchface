@@ -25,11 +25,13 @@ android {
         screenshots {
             initWith release
             signingConfig signingConfigs.debug
+            minifyEnabled false
+            shrinkResources false
             matchingFallbacks = ['release']
         }
         release {
-            minifyEnabled false
-            multiDexEnabled true
+            minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
                     'proguard-rules.pro'
         }
