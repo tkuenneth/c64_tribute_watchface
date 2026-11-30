@@ -1,0 +1,32 @@
+<resources>
+
+    <string name="got_it">Verstanden</string>
+    <string name="toast_toggle_fullscreen">Tippe auf den Bildschirm, um den Vollbildmodus umzuschalten</string>
+
+    <string name="settings">Einstellungen</string>
+    <string name="back">Zurück</string>
+    <string name="appearance">Darstellung</string>
+    <string name="seconds">Sekunden</string>
+    <string name="date">Datum</string>
+    <string name="uppercase">Nur Großbuchstaben</string>
+
+    <string name="info">Info</string>
+    <string name="about1">Diese App ist Bestandteil von C64 Tribute WatchFace, einem Zifferblatt
+        für Smartwatches mit Wear OS by Google. Zwar haben Smartphones, Tablets und Foldables
+        keine Zifferblätter, aber immerhin zeigt die App das aktuelle Datum und die Uhrzeit an,
+        in den Farben und der Schrift des legendären C64. Nicht mehr. Nicht weniger.
+    </string>
+    <string name="about2">Datenschutzerklärung</string>
+    <string name="about3">Diese App enthält KEINE Werbung. Sie greift NICHT auf persönliche Daten zu
+und verarbeitet, speichert oder sendet sie nicht.</string>
+    <string name="about4">Hinweise zur Schrift</string>
+    <string name="about5">Diese App verwendet die Schrift „Pet Me 64“ von Kreative Software / Kreative Korporation unter der Kreative Software Relay Fonts Free Use License.</string>
+    <string name="view_license">Schriftlizenz anzeigen</string>
+    <string name="font_license_title">Kreative Software License</string>
+    <string name="license_note">Lizenziert unter der GNU General Public License Version 3</string>
+    <string name="third_party_note">Nutzt Material Symbols-Icons (Apache-Lizenz 2.0)</string>
+    <string name="open_source_licenses">Open-Source-Lizenzen</string>
+    <string name="source_code">Quellcode und Mitwirkende</string>
+    <string name="activity_not_found">Activity nicht gefunden</string>
+
+</resources>
