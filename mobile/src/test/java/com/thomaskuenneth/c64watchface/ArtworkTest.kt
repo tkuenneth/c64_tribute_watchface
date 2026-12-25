@@ -16,9 +16,9 @@ class ArtworkTest {
     @Test
     fun theIconScript_writesTheCommittedFiles_byteForByte() {
         assertWriteTheCommittedFiles(
-            listOf("render_launcher_icon.py"),
+            listOf("render_app_icon.py"),
             listOf(
-                "artwork/ic_launcher.svg",
+                "artwork/app_icon.svg",
                 "mobile/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
                 "mobile/src/main/res/mipmap-anydpi/ic_launcher.xml",
                 "mobile/src/main/res/drawable/ic_launcher_foreground.xml",

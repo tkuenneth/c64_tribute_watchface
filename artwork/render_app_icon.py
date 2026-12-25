@@ -6,7 +6,7 @@ import tempfile
 
 ARTWORK = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(ARTWORK)
-MASTER = os.path.join("artwork", "ic_launcher.svg")
+MASTER = os.path.join("artwork", "app_icon.svg")
 STORE_PNG = os.path.join(
     "fastlane", "metadata", "android", "en-US", "images", "icon.png")
 FOREGROUND = os.path.join(
