@@ -46,6 +46,14 @@ android {
         unitTests {
             includeAndroidResources true
             all {
+                inputs.files(
+                        rootProject.fileTree('artwork') { include '*.py', '*.svg', '*.png', 'fonts/**' },
+                        fileTree('src/main/res') { include 'drawable/**', 'mipmap*/**' },
+                        rootProject.file('fastlane/metadata/android/en-US/title.txt'),
+                        rootProject.file('fastlane/metadata/android/en-US/images/icon.png'),
+                        rootProject.file('fastlane/metadata/android/en-US/images/featureGraphic.png')
+                ).withPathSensitivity(PathSensitivity.RELATIVE)
+                        .withPropertyName('artwork')
                 jvmArgs(
                         '--add-opens=java.base/java.lang=ALL-UNNAMED',
                         '--add-opens=java.base/java.util=ALL-UNNAMED',

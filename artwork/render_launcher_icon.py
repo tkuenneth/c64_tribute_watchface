@@ -2,42 +2,62 @@ import io
 import os
 import subprocess
 import sys
-import xml.etree.ElementTree as ET
+import tempfile
 
-SVG_NS = "{http://www.w3.org/2000/svg}"
 ARTWORK = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(ARTWORK)
-MASTER = os.path.join(ARTWORK, "ic_launcher.svg")
+MASTER = os.path.join("artwork", "ic_launcher.svg")
 STORE_PNG = os.path.join(
-    ROOT, "fastlane", "metadata", "android", "en-US", "images", "icon.png")
+    "fastlane", "metadata", "android", "en-US", "images", "icon.png")
 FOREGROUND = os.path.join(
-    ROOT, "mobile", "src", "main", "res", "drawable", "ic_launcher_foreground.xml")
+    "mobile", "src", "main", "res", "drawable", "ic_launcher_foreground.xml")
 MONOCHROME = os.path.join(
-    ROOT, "mobile", "src", "main", "res", "drawable", "ic_launcher_monochrome.xml")
+    "mobile", "src", "main", "res", "drawable", "ic_launcher_monochrome.xml")
+ADAPTIVE = os.path.join(
+    "mobile", "src", "main", "res", "mipmap-anydpi-v26", "ic_launcher.xml")
 LEGACY = os.path.join(
-    ROOT, "mobile", "src", "main", "res", "mipmap-anydpi", "ic_launcher.xml")
+    "mobile", "src", "main", "res", "mipmap-anydpi", "ic_launcher.xml")
 
 COLOR_NAMES = {"#6C5EB5": "@color/c64_light_blue", "#352879": "@color/c64_blue"}
 STORE_PX = 512
 STORE_KEYLINE = 0.75
 LEGACY_INSET = 18
+VIEWPORT = 108
+
+LIGHT_BLUE, BLUE = COLOR_NAMES
+ARTWORK_RECTS = ("screen", "cell1", "cell2", "cell3", "cursor")
+RECTS = {
+    "background": (0, 0, 108, 108, LIGHT_BLUE),
+    "screen": (34, 34, 40, 40, BLUE),
+    "cell1": (39, 44, 8, 8, LIGHT_BLUE),
+    "cell2": (50, 44, 8, 8, LIGHT_BLUE),
+    "cell3": (61, 44, 8, 8, LIGHT_BLUE),
+    "cursor": (39, 57, 8, 8, LIGHT_BLUE),
+}
+
+ADAPTIVE_ICON = """<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
+</adaptive-icon>
+"""
 
 
-def read_master():
-    root = ET.parse(MASTER).getroot()
-    viewport = float(root.get("viewBox").split()[2])
-    rects = {}
-    for rect in root.iter(SVG_NS + "rect"):
-        rects[rect.get("id")] = (
-            float(rect.get("x")), float(rect.get("y")),
-            float(rect.get("width")), float(rect.get("height")),
-            rect.get("fill").upper(),
-        )
-    return viewport, rects
+def write_master(root):
+    def rect(name, indent):
+        return '%s<rect id="%s" x="%d" y="%d" width="%d" height="%d" fill="%s"/>' % ((indent, name) + RECTS[name])
+
+    lines = ['<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">' % ((VIEWPORT,) * 4),
+             rect("background", "  "),
+             '  <g id="foreground">']
+    lines += [rect(name, "    ") for name in ARTWORK_RECTS]
+    lines += ["  </g>", "</svg>"]
+    write(root, MASTER, "\n".join(lines) + "\n")
 
 
 def artwork_rects(rects):
-    return [rects[name] for name in ("screen", "cell1", "cell2", "cell3", "cursor")]
+    return [rects[name] for name in ARTWORK_RECTS]
 
 
 def number(value):
@@ -67,35 +87,37 @@ def vector(width_dp, viewport, paths):
     return "\n".join(lines) + "\n"
 
 
-def write(path, text):
-    io.open(path, "w", encoding="utf-8", newline="\n").write(text)
-    print("wrote %s" % os.path.relpath(path, ROOT).replace(os.sep, "/"))
+def write(root, path, text):
+    target = os.path.join(root, path)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    io.open(target, "w", encoding="utf-8", newline="\n").write(text)
+    print("wrote %s" % path.replace(os.sep, "/"))
 
 
-def write_foreground(viewport, rects):
+def write_foreground(root, viewport, rects):
     paths = [(COLOR_NAMES[fill], (), path_data(x, y, w, h))
              for x, y, w, h, fill in artwork_rects(rects)]
-    write(FOREGROUND, vector(int(viewport), viewport, paths))
+    write(root, FOREGROUND, vector(int(viewport), viewport, paths))
 
 
-def write_monochrome(viewport, rects):
+def write_monochrome(root, viewport, rects):
     data = "".join(path_data(x, y, w, h)
                    for x, y, w, h, _ in artwork_rects(rects))
-    write(MONOCHROME,
+    write(root, MONOCHROME,
           vector(int(viewport), viewport,
                  [("#FFFFFF", (("fillType", "evenOdd"),), data)]))
 
 
-def write_legacy(viewport, rects):
+def write_legacy(root, viewport, rects):
     inner = viewport - 2 * LEGACY_INSET
     paths = [(COLOR_NAMES[rects["background"][4]], (),
               path_data(LEGACY_INSET, LEGACY_INSET, inner, inner))]
     paths += [(COLOR_NAMES[fill], (), path_data(x, y, w, h))
               for x, y, w, h, fill in artwork_rects(rects)]
-    write(LEGACY, vector(int(inner), viewport, paths))
+    write(root, LEGACY, vector(int(inner), viewport, paths))
 
 
-def write_store_icon(viewport, rects):
+def write_store_icon(root, viewport, rects):
     scale = STORE_PX / viewport
     centre = viewport / 2
     keyline = viewport * STORE_KEYLINE / rects["screen"][2]
@@ -113,26 +135,23 @@ def write_store_icon(viewport, rects):
                      % (left, top, snap(x + w) - left, snap(y + h) - top, fill))
     lines.append("</svg>")
 
-    scratch = os.path.join(ARTWORK, "_store_icon.svg")
-    io.open(scratch, "w", encoding="utf-8", newline="\n").write("\n".join(lines) + "\n")
-    try:
-        subprocess.run(["magick", "-background", "none",
-                        "-size", "%dx%d" % (STORE_PX, STORE_PX),
-                        scratch, "-strip", "PNG32:" + STORE_PNG], check=True)
-    finally:
-        os.remove(scratch)
-    print("wrote %s" % os.path.relpath(STORE_PNG, ROOT).replace(os.sep, "/"))
+    target = os.path.join(root, STORE_PNG)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with tempfile.TemporaryDirectory() as folder:
+        source, rendered = os.path.join(folder, "icon.svg"), os.path.join(folder, "icon.png")
+        io.open(source, "w", encoding="utf-8", newline="\n").write("\n".join(lines) + "\n")
+        subprocess.run(["rsvg-convert", "-o", rendered, source], check=True)
+        subprocess.run(["magick", rendered, "-strip", "PNG32:" + target], check=True)
+    print("wrote %s" % STORE_PNG.replace(os.sep, "/"))
 
 
-def main():
-    viewport, rects = read_master()
-    missing = {"background", "screen", "cell1", "cell2", "cell3", "cursor"} - set(rects)
-    if missing:
-        sys.exit("%s is missing the rects: %s" % (MASTER, ", ".join(sorted(missing))))
-    write_foreground(viewport, rects)
-    write_monochrome(viewport, rects)
-    write_legacy(viewport, rects)
-    write_store_icon(viewport, rects)
+def main(root):
+    write_master(root)
+    write(root, ADAPTIVE, ADAPTIVE_ICON)
+    write_foreground(root, VIEWPORT, RECTS)
+    write_monochrome(root, VIEWPORT, RECTS)
+    write_legacy(root, VIEWPORT, RECTS)
+    write_store_icon(root, VIEWPORT, RECTS)
 
 
-main()
+main(sys.argv[1] if len(sys.argv) > 1 else ROOT)

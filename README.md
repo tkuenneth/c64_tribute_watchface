@@ -33,7 +33,8 @@ C64 Tribute WatchFace is published under the terms of the [GNU General Public Li
 
 - Build every bundle: `./gradlew bundleRelease` (one AAB per module, version codes derived from `baseVersionCode`)
 - Regenerate the watch face scenes: `python tools/gen_watchface.py` (writes `watchface_round.xml` and `watchface_square.xml`; both are generated, so edit the script, never the XML)
-- Regenerate the launcher icon and the store icon: `python artwork/render_launcher_icon.py`
+- Regenerate the launcher icon and the store icon: `python3 artwork/render_launcher_icon.py` (needs rsvg-convert and ImageMagick)
+- Regenerate the feature graphic and the GitHub social media preview: `python3 artwork/render_graphics.py` (needs rsvg-convert and ImageMagick)
 - Update store screenshots for every device class: `./gradlew :screenshots:generateStoreScreenshots` (starts `Pixel_10`, `Pixel_10_Pro_Fold` and `Pixel_Tablet` in turn, once per locale, so none of them may already be running; `-Pdevice=phone`, `-Pdevice=foldable` or `-Pdevice=tablet` limits the run to one class)
 - Update store screenshots on one running emulator only: `ANDROID_SERIAL=<serial> ./gradlew :screenshots:captureStoreScreenshots -Plocale=en-US` (the device class is detected on the device; `-Plocale` picks the language and the fastlane folder, and the run fails if the device is in another one)
 - Update the Wear store screenshots for every locale: `./gradlew :common:generateWearScreenshots` (starts `Wear_OS_Large_Round` once per locale and refreshes the face's preview per locale, `drawable/preview.png` and `drawable-de/preview.png`)
